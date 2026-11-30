@@ -13,7 +13,7 @@ laravel new biblioteca-transacoes
 Use Laravel 13, escolha SQLite e siga sem starter kit. Copie os arquivos da aula para o projeto.
 
 ```bash
-origem=curso-web-2/unidade-1/14-transacoes/exemplos
+origem=curso-web-2/apostilas/14-transacoes/exemplos
 cp -R "$origem/app/." biblioteca-transacoes/app/
 cp -R "$origem/database/." biblioteca-transacoes/database/
 cp -R "$origem/resources/." biblioteca-transacoes/resources/

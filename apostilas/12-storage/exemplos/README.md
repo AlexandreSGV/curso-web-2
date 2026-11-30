@@ -13,7 +13,7 @@ laravel new biblioteca-storage
 Use Laravel 13, sem starter kit, Blade quando solicitado e SQLite. Copie os arquivos:
 
 ```bash
-origem=curso-web-2/unidade-1/12-storage/exemplos
+origem=curso-web-2/apostilas/12-storage/exemplos
 cp -R "$origem/app/." biblioteca-storage/app/
 cp -R "$origem/database/." biblioteca-storage/database/
 cp -R "$origem/resources/." biblioteca-storage/resources/

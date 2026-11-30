@@ -66,4 +66,6 @@ Digite `exit` para sair.
 - `resources/css/app.css`: define a apresentação visual e é processado pelo Vite;
 - `.env.example`: documenta a configuração local sem publicar credenciais.
 
-Consulte a [apostila de factories, seeders e Eloquent](../unidade-1/03-factories-seeders-eloquent/) para acompanhar esta evolução. As etapas anteriores permanecem nas apostilas de [migrations e models](../unidade-1/02-migrations-models/) e de [ambiente, framework e MVC](../unidade-1/01-ambiente-framework-mvc/).
+As apostilas apresentam a estrutura do projeto e o fluxo da requisição. [Primeiro contato com o Laravel](../apostilas/01-primeiro-contato-laravel/) · [Frameworks](../apostilas/02-frameworks/) · [MVC](../apostilas/03-mvc/)
+
+Consulte também os materiais sobre as tabelas, as consultas e a geração de dados de aula. [Migrations](../apostilas/04-migrations-models/) · [Models](../apostilas/05-models/) · [Eloquent](../apostilas/06-orm-eloquent/) · [Seeders e Factories](../apostilas/07-seeders-factories/)

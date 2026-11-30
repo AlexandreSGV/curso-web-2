@@ -26,7 +26,7 @@ O projeto novo usa SQLite por padrão. Se você usar MySQL, crie um banco vazio 
 No terminal Linux ou WSL, ainda na pasta `biblioteca-api`:
 
 ```bash
-origem=../curso-web-2/unidade-1/13-apis/exemplos/laravel
+origem=../curso-web-2/apostilas/13-apis/exemplos/laravel
 cp -R "$origem/app/." app/
 cp -R "$origem/database/." database/
 cp -R "$origem/resources/." resources/
@@ -47,7 +47,7 @@ Se continuar a partir do projeto já preparado na aula 12, rode `install:api` **
 Com o Laravel rodando, abra outro terminal. A partir da pasta que contém `curso-web-2`:
 
 ```bash
-cd curso-web-2/unidade-1/13-apis/exemplos/cliente-node
+cd curso-web-2/apostilas/13-apis/exemplos/cliente-node
 node server.mjs
 ```
 

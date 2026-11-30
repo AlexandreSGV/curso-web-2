@@ -33,10 +33,10 @@ No instalador, escolha **sem starter kit**, **Blade** quando solicitado e **SQLi
 Ainda na pasta que contém `curso-web-2` e `biblioteca-acesso`, execute:
 
 ```bash
-cp -R curso-web-2/unidade-1/11-autenticacao-autorizacao/exemplos/app/. biblioteca-acesso/app/
-cp -R curso-web-2/unidade-1/11-autenticacao-autorizacao/exemplos/database/. biblioteca-acesso/database/
-cp -R curso-web-2/unidade-1/11-autenticacao-autorizacao/exemplos/resources/. biblioteca-acesso/resources/
-cp -R curso-web-2/unidade-1/11-autenticacao-autorizacao/exemplos/routes/. biblioteca-acesso/routes/
+cp -R curso-web-2/apostilas/11-autenticacao-autorizacao/exemplos/app/. biblioteca-acesso/app/
+cp -R curso-web-2/apostilas/11-autenticacao-autorizacao/exemplos/database/. biblioteca-acesso/database/
+cp -R curso-web-2/apostilas/11-autenticacao-autorizacao/exemplos/resources/. biblioteca-acesso/resources/
+cp -R curso-web-2/apostilas/11-autenticacao-autorizacao/exemplos/routes/. biblioteca-acesso/routes/
 ```
 
 O `cp -R` copia as subpastas. O `/.` indica que queremos copiar o conteúdo para a pasta correspondente do novo projeto. Você também pode fazer essa cópia pelo gerenciador de arquivos.
