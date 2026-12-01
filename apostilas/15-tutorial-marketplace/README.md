@@ -1,6 +1,6 @@
 # Tutorial: marketplace no Laravel
 
-Neste tutorial, você construirá um catálogo público de produtos. Cada vendedor gerencia seus próprios produtos, e o administrador gerencia usuários e categorias. O projeto usa Laravel 13, MySQL, Blade e Tailwind e reúne [autorização](../11-autenticacao-autorizacao/), [Storage](../12-storage/), [API](../13-apis/) e [transações](../14-transacoes/).
+Neste tutorial, você construirá um catálogo público de produtos. Cada vendedor gerencia seus próprios produtos, e o administrador gerencia usuários e categorias. O projeto usa Laravel, MySQL, Blade e Tailwind e reúne [autorização](../11-autenticacao-autorizacao/), [Storage](../12-storage/), [API](../13-apis/) e [transações](../14-transacoes/).
 
 Crie o projeto e copie os trechos para os arquivos indicados. Execute os comandos no terminal do [Ubuntu no WSL](../../apoio/ambiente-web2-wsl/).
 
@@ -8,7 +8,7 @@ Crie o projeto e copie os trechos para os arquivos indicados. Execute os comando
 
 1. [Criar o projeto](#1-criar-o-projeto)
 2. [Configurar o MySQL](#2-configurar-o-mysql)
-3. [Criar a migration](#3-criar-a-migration)
+3. [Criar as migrations](#3-criar-as-migrations)
 4. [Definir os models](#4-definir-os-models)
 5. [Criar o administrador com um seeder](#5-criar-o-administrador-com-um-seeder)
 6. [Definir as policies](#6-definir-as-policies)
@@ -19,15 +19,18 @@ Crie o projeto e copie os trechos para os arquivos indicados. Execute os comando
 
 ## 1. Criar o projeto
 
-Instale um projeto Laravel 13 sem starter kit. A opção `--no-scripts` deixa a preparação do banco para as próximas etapas.
+No terminal do Ubuntu, crie o projeto.
 
 ```bash
 mkdir -p ~/projetos
 cd ~/projetos
-composer create-project laravel/laravel marketplace "13.*" --no-scripts
+laravel new marketplace
+```
+
+No instalador, escolha **None** para starter kit e **MySQL** para banco de dados. Se ele oferecer executar as migrations ou rodar o npm nessa etapa, escolha **No**.
+
+```bash
 cd marketplace
-cp .env.example .env
-php artisan key:generate
 code .
 ```
 
@@ -35,20 +38,7 @@ Execute os próximos comandos na pasta `marketplace`, onde está o arquivo `arti
 
 ## 2. Configurar o MySQL
 
-Este roteiro usa o MySQL acessível pelo Ubuntu em `127.0.0.1`, na porta `3308`. Abra o cliente MySQL e digite `root` quando ele pedir a senha.
-
-```bash
-mysql -h 127.0.0.1 -P 3308 -u root -p
-```
-
-No prompt `mysql>`, crie o banco e volte ao terminal do Ubuntu.
-
-```sql
-CREATE DATABASE marketplace_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-EXIT;
-```
-
-No arquivo `.env`, substitua o bloco `DB_*` por este.
+Com o MySQL acessível pelo Ubuntu em `127.0.0.1`, na porta `3308`, substitua o bloco `DB_*` do arquivo `.env` pelo seguinte.
 
 ```dotenv
 DB_CONNECTION=mysql
@@ -59,15 +49,17 @@ DB_USERNAME=root
 DB_PASSWORD=root
 ```
 
-## 3. Criar a migration
+## 3. Criar as migrations
+
+Gere e preencha cada arquivo em `database/migrations/` antes de passar ao próximo. O Laravel usa a data e a hora no nome para determinar a ordem de execução.
+
+### `database/migrations/..._add_role_to_users_table.php`
+
+Acrescente `role` à tabela `users`. O valor inicial de uma conta nova é `vendor`.
 
 ```bash
-php artisan make:migration create_marketplace_schema
+php artisan make:migration add_role_to_users_table
 ```
-
-Abra o arquivo gerado em `database/migrations/`, cujo nome termina em `_create_marketplace_schema.php`. O `user_id` liga o produto ao vendedor. A tabela `category_product` permite escolher zero ou mais categorias para cada produto.
-
-### `database/migrations/..._create_marketplace_schema.php`
 
 ```php
 <?php
@@ -83,12 +75,68 @@ return new class extends Migration
         Schema::table('users', function (Blueprint $table) {
             $table->string('role', 10)->default('vendor');
         });
+    }
 
+    public function down(): void
+    {
+        Schema::table('users', function (Blueprint $table) {
+            $table->dropColumn('role');
+        });
+    }
+};
+```
+
+### `database/migrations/..._create_categories_table.php`
+
+Cada categoria tem ID e nome.
+
+```bash
+php artisan make:migration create_categories_table
+```
+
+```php
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
         Schema::create('categories', function (Blueprint $table) {
             $table->id();
             $table->string('name')->unique();
         });
+    }
 
+    public function down(): void
+    {
+        Schema::dropIfExists('categories');
+    }
+};
+```
+
+### `database/migrations/..._create_products_table.php`
+
+O `user_id` liga o produto ao vendedor. O `image_path` pode ficar nulo.
+
+```bash
+php artisan make:migration create_products_table
+```
+
+```php
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
         Schema::create('products', function (Blueprint $table) {
             $table->id();
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
@@ -98,7 +146,34 @@ return new class extends Migration
             $table->string('image_path')->nullable();
             $table->timestamps();
         });
+    }
 
+    public function down(): void
+    {
+        Schema::dropIfExists('products');
+    }
+};
+```
+
+### `database/migrations/..._create_category_product_table.php`
+
+A tabela intermediária permite escolher zero ou mais categorias por produto. Sua chave primária composta evita repetir uma associação.
+
+```bash
+php artisan make:migration create_category_product_table
+```
+
+```php
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
         Schema::create('category_product', function (Blueprint $table) {
             $table->foreignId('category_id')->constrained()->cascadeOnDelete();
             $table->foreignId('product_id')->constrained()->cascadeOnDelete();
@@ -109,21 +184,17 @@ return new class extends Migration
     public function down(): void
     {
         Schema::dropIfExists('category_product');
-        Schema::dropIfExists('products');
-        Schema::dropIfExists('categories');
-
-        Schema::table('users', function (Blueprint $table) {
-            $table->dropColumn('role');
-        });
     }
 };
 ```
 
-`cascadeOnDelete()` remove os produtos ao excluir o vendedor e remove os vínculos da tabela intermediária ao excluir um produto ou uma categoria. A chave primária composta evita repetir a mesma associação.
+`cascadeOnDelete()` remove os produtos ao excluir o vendedor e remove os vínculos ao excluir um produto ou uma categoria.
 
 ```bash
 php artisan migrate
 ```
+
+Quando o Laravel perguntar se pode criar o banco `marketplace_db`, confirme.
 
 ## 4. Definir os models
 
@@ -253,7 +324,7 @@ class DatabaseSeeder extends Seeder
     {
         User::firstOrCreate(
             ['email' => 'admin@example.test'],
-            ['name' => 'Administrador', 'password' => 'senha-aula-123', 'role' => 'admin'],
+            ['name' => 'Administrador', 'password' => '12345678', 'role' => 'admin'],
         );
     }
 }
@@ -466,7 +537,7 @@ No cadastro, `DB::transaction()` grava o produto e associa as categorias com `sy
 
 A criação e a promoção de uma conta usam `lockForUpdate()` no usuário dentro da transação. Assim, o cadastro de um produto e a mudança de papel esperam um pelo outro.
 
-O controller grava o arquivo da foto depois de salvar o produto e os vínculos. Ao trocar a foto, salva o caminho novo antes de apagar o arquivo anterior.
+`store()` grava a foto após o cadastro do produto. `update()` troca o arquivo quando o formulário envia uma nova foto e apaga a anterior depois de salvar o caminho.
 
 ```php
 <?php
@@ -523,7 +594,10 @@ class ProductController extends Controller
             return $product;
         });
 
-        $this->savePhoto($request, $product);
+        $path = $request->file('image')?->store('products', 'public');
+        if ($path) {
+            $product->update(['image_path' => $path]);
+        }
 
         return redirect()->route('products.show', $product);
     }
@@ -543,12 +617,23 @@ class ProductController extends Controller
         Gate::authorize('update', $product);
         $data = $this->validateProduct($request);
 
-        DB::transaction(function () use ($data, $product) {
+        $previousPath = DB::transaction(function () use ($request, $data, $product) {
+            $product = Product::lockForUpdate()->findOrFail($product->id);
             $product->update(Arr::only($data, ['name', 'description', 'price']));
             $product->categories()->sync($data['category_ids'] ?? []);
+
+            $previousPath = $product->image_path;
+            $path = $request->file('image')?->store('products', 'public');
+            if ($path) {
+                $product->update(['image_path' => $path]);
+            }
+
+            return $path ? $previousPath : null;
         });
 
-        $this->savePhoto($request, $product);
+        if ($previousPath) {
+            Storage::disk('public')->delete($previousPath);
+        }
 
         return redirect()->route('products.show', $product);
     }
@@ -581,28 +666,6 @@ class ProductController extends Controller
             'category_ids.*' => ['integer', 'exists:categories,id'],
             'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
-    }
-
-    private function savePhoto(Request $request, Product $product): void
-    {
-        if (! $request->hasFile('image')) {
-            return;
-        }
-
-        $previousPath = DB::transaction(function () use ($request, $product) {
-            $product = Product::lockForUpdate()->findOrFail($product->id);
-            $path = $request->file('image')->store('products', 'public');
-            abort_if($path === false, 500, 'Falha ao gravar a foto.');
-
-            $previousPath = $product->image_path;
-            $product->update(['image_path' => $path]);
-
-            return $previousPath;
-        });
-
-        if ($previousPath !== null) {
-            Storage::disk('public')->delete($previousPath);
-        }
     }
 }
 ```
@@ -813,26 +876,9 @@ mkdir -p resources/views/{auth,products,vendors,categories,users} public/images
 php artisan storage:link
 ```
 
-### `vite.config.js`
-
-O Vite compila o CSS com Tailwind que vem no projeto. Use esta configuração.
-
-```javascript
-import { defineConfig } from 'vite';
-import laravel from 'laravel-vite-plugin';
-import tailwindcss from '@tailwindcss/vite';
-
-export default defineConfig({
-    plugins: [
-        laravel({ input: ['resources/css/app.css'] }),
-        tailwindcss(),
-    ],
-});
-```
-
 ### `resources/views/layout.blade.php`
 
-O layout reúne o menu e as mensagens de validação. O `@can` consulta a mesma policy que protege a ação no controller.
+O layout carrega o Tailwind pelo CDN e reúne o menu e as mensagens de validação. O `@can` consulta a mesma policy que protege a ação no controller.
 
 ```blade
 <!doctype html>
@@ -841,7 +887,7 @@ O layout reúne o menu e as mensagens de validação. O `@can` consulta a mesma 
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>@yield('title') · Marketplace</title>
-    @vite('resources/css/app.css')
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
 </head>
 <body class="min-h-screen bg-slate-50 text-slate-900">
     <header class="border-b border-slate-200 bg-white">
@@ -1387,17 +1433,15 @@ Em `bootstrap/app.php`, substitua a chamada `withRouting()` pelo trecho abaixo p
 
 ## 10. Testar o marketplace
 
-Compile o Tailwind e inicie a aplicação.
+Inicie o servidor do Laravel.
 
 ```bash
-npm install
-npm run build
 php artisan serve
 ```
 
 Abra [http://localhost:8000](http://localhost:8000) e siga a ordem abaixo.
 
-1. **Admin e categorias.** Entre como `admin@example.test` com a senha `senha-aula-123`. Cadastre **Casa** e **Papelaria**, abra o detalhe de uma categoria e edite seu nome. Abra **Usuários** e confira o papel da conta criada pelo seeder.
+1. **Admin e categorias.** Entre como `admin@example.test` com a senha `12345678`. Cadastre **Casa** e **Papelaria**, abra o detalhe de uma categoria e edite seu nome. Abra **Usuários** e confira o papel da conta criada pelo seeder.
 2. **Cadastro e produtos.** Saia e crie a conta de **Ana** com `ana@example.test`. No perfil dela, cadastre um produto com duas categorias e a foto padrão. Cadastre outro com uma foto enviada. Abra os dois cards e confira os detalhes. Edite preço, categorias e foto. Crie produtos de teste até chegar a sete e navegue para a segunda página do perfil.
 3. **Acesso e permissões.** Saia e visite o perfil de Ana para conferir a galeria pública. Crie a conta de **Bruno** com `bruno@example.test`. Volte ao perfil de Ana e confira a ausência dos controles de edição. Anote o ID de um produto pela URL do card e tente abrir `/products/ID/edit` como Bruno. O servidor deve responder com 403. Repita o acesso direto com `/users`.
 4. **API.** Em outro terminal do Ubuntu, consulte as rotas abaixo. Troque `2` pelo ID de Ana na primeira resposta e `1` pelo ID de um produto na segunda. Confira os campos `id`, `name` e `email` do vendedor e abra a `image_url` de um produto. Consulte um ID inexistente para observar o 404 em JSON.
