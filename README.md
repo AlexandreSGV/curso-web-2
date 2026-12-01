@@ -18,6 +18,7 @@ Materiais da disciplina de Desenvolvimento para Web II.
 12. [Storage no Laravel: capas de livros](apostilas/12-storage/)
 13. [APIs na Web: REST e Laravel](apostilas/13-apis/)
 14. [Transações no Laravel](apostilas/14-transacoes/)
+15. [Tutorial: marketplace no Laravel](apostilas/15-tutorial-marketplace/)
 
 ## Projeto da disciplina
 
