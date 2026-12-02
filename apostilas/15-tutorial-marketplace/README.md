@@ -1231,58 +1231,12 @@ O formulário usa `multipart/form-data` para enviar a foto. O campo de categoria
 
 ## 9. Expor a API pública
 
-As três rotas respondem a `GET` e ficam disponíveis para visitantes. Os Resources escolhem os campos de cada resposta. As listas paginadas trazem os resultados em `data` e a paginação em `links` e `meta`.
+As três rotas respondem a `GET` e ficam disponíveis para visitantes. O controller escolhe os campos públicos e devolve JSON com `response()->json()`.
+
+Nas listas, os registros ficam em `data`. O paginador do Laravel acrescenta campos como `current_page` e `next_page_url`.
 
 ```bash
-php artisan make:resource VendorResource
-php artisan make:resource ProductResource
 php artisan make:controller Api/MarketplaceController
-```
-
-### `app/Http/Resources/VendorResource.php`
-
-```php
-<?php
-
-namespace App\Http\Resources;
-
-use Illuminate\Http\Request;
-use Illuminate\Http\Resources\Json\JsonResource;
-
-class VendorResource extends JsonResource
-{
-    public function toArray(Request $request): array
-    {
-        return $this->resource->only(['id', 'name', 'email']);
-    }
-}
-```
-
-### `app/Http/Resources/ProductResource.php`
-
-```php
-<?php
-
-namespace App\Http\Resources;
-
-use Illuminate\Http\Request;
-use Illuminate\Http\Resources\Json\JsonResource;
-
-class ProductResource extends JsonResource
-{
-    public function toArray(Request $request): array
-    {
-        return [
-            'id' => $this->id,
-            'name' => $this->name,
-            'description' => $this->description,
-            'price' => $this->price,
-            'image_url' => $this->imageUrl(),
-            'vendor_id' => $this->user_id,
-            'categories' => $this->categories->pluck('name'),
-        ];
-    }
-}
 ```
 
 ### `app/Http/Controllers/Api/MarketplaceController.php`
@@ -1293,39 +1247,53 @@ class ProductResource extends JsonResource
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use App\Http\Resources\ProductResource;
-use App\Http\Resources\VendorResource;
 use App\Models\Product;
 use App\Models\User;
-use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\JsonResponse;
 
 class MarketplaceController extends Controller
 {
-    public function vendors(): AnonymousResourceCollection
+    public function vendors(): JsonResponse
     {
-        $vendors = User::where('role', 'vendor')->orderBy('id')->paginate(10);
+        $vendors = User::where('role', 'vendor')->orderBy('id')->paginate(10, ['id', 'name', 'email']);
 
-        return VendorResource::collection($vendors);
+        return response()->json($vendors);
     }
 
-    public function vendorProducts(string $vendor): AnonymousResourceCollection
+    public function vendorProducts(string $vendor): JsonResponse
     {
         $vendor = User::where('role', 'vendor')->findOrFail($vendor);
         $products = $vendor->products()->with('categories')->latest('id')->paginate(6);
+        $products->through(fn (Product $product) => $this->productData($product));
 
-        return ProductResource::collection($products);
+        return response()->json($products);
     }
 
-    public function product(Product $product): ProductResource
+    public function product(Product $product): JsonResponse
     {
-        return new ProductResource($product->load('categories'));
+        $product->load('categories');
+
+        return response()->json(['data' => $this->productData($product)]);
+    }
+
+    private function productData(Product $product): array
+    {
+        return [
+            'id' => $product->id,
+            'name' => $product->name,
+            'description' => $product->description,
+            'price' => $product->price,
+            'image_url' => $product->imageUrl(),
+            'vendor_id' => $product->user_id,
+            'categories' => $product->categories->pluck('name'),
+        ];
     }
 }
 ```
 
 ### Registrar as rotas em `routes/web.php`
 
-As três consultas públicas podem ficar em `routes/web.php`. Os Resources já devolvem JSON e o prefixo `/api` faz parte dos endereços.
+O Laravel já carrega `routes/web.php`. Escreva `/api` no começo dos três endereços.
 
 Junte este import aos que já estão no início do arquivo.
 
@@ -1378,5 +1346,5 @@ Para terminar, exclua esse produto como Ana. Entre como admin, promova Bruno enq
 
 - [Laravel 13 — Policies](https://laravel.com/docs/13.x/authorization#creating-policies)
 - [Laravel 13 — Storage](https://laravel.com/docs/13.x/filesystem#the-public-disk)
-- [Laravel 13 — API Resources](https://laravel.com/docs/13.x/eloquent-resources)
+- [Laravel 13 — Respostas JSON](https://laravel.com/docs/13.x/responses#json-responses)
 - [Laravel 13 — Transações](https://laravel.com/docs/13.x/database#database-transactions)
