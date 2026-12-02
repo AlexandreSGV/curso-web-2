@@ -19,12 +19,6 @@ Crie o projeto e copie os trechos para os arquivos indicados. Execute os comando
 
 ## 1. Criar o projeto
 
-Se o comando `laravel` ainda estiver faltando, instale o Laravel Installer. Execute os dois comandos no mesmo terminal do Ubuntu que você vai usar para criar o projeto.
-
-```bash
-composer global require laravel/installer
-export PATH="$(composer global config bin-dir --absolute):$PATH"
-```
 
 No terminal do Ubuntu, crie o projeto.
 
