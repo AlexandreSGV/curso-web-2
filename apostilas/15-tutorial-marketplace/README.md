@@ -1323,32 +1323,22 @@ class MarketplaceController extends Controller
 }
 ```
 
-### `routes/api.php`
+### Registrar as rotas em `routes/web.php`
 
-Crie o arquivo com estas rotas. O Laravel acrescenta o prefixo `/api`.
+As três consultas públicas podem ficar em `routes/web.php`. Os Resources já devolvem JSON e o prefixo `/api` faz parte dos endereços.
+
+Junte este import aos que já estão no início do arquivo.
 
 ```php
-<?php
-
 use App\Http\Controllers\Api\MarketplaceController;
-use Illuminate\Support\Facades\Route;
-
-Route::get('/vendors', [MarketplaceController::class, 'vendors']);
-Route::get('/vendors/{vendor}/products', [MarketplaceController::class, 'vendorProducts']);
-Route::get('/products/{product}', [MarketplaceController::class, 'product']);
 ```
 
-### `bootstrap/app.php`
-
-Em `bootstrap/app.php`, substitua a chamada `withRouting()` pelo trecho abaixo para registrar `routes/api.php`.
+Acrescente as rotas ao final do arquivo.
 
 ```php
-->withRouting(
-    web: __DIR__.'/../routes/web.php',
-    api: __DIR__.'/../routes/api.php',
-    commands: __DIR__.'/../routes/console.php',
-    health: '/up',
-)
+Route::get('/api/vendors', [MarketplaceController::class, 'vendors']);
+Route::get('/api/vendors/{vendor}/products', [MarketplaceController::class, 'vendorProducts']);
+Route::get('/api/products/{product}', [MarketplaceController::class, 'product']);
 ```
 
 ## 10. Testar o marketplace
