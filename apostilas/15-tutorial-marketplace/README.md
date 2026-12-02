@@ -19,6 +19,13 @@ Crie o projeto e copie os trechos para os arquivos indicados. Execute os comando
 
 ## 1. Criar o projeto
 
+Se o comando `laravel` ainda estiver faltando, instale o Laravel Installer. Execute os dois comandos no mesmo terminal do Ubuntu que você vai usar para criar o projeto.
+
+```bash
+composer global require laravel/installer
+export PATH="$(composer global config bin-dir --absolute):$PATH"
+```
+
 No terminal do Ubuntu, crie o projeto.
 
 ```bash
@@ -27,7 +34,9 @@ cd ~/projetos
 laravel new marketplace
 ```
 
-No instalador, escolha **None** para starter kit e **MySQL** para banco de dados. Se ele oferecer executar as migrations ou rodar o npm nessa etapa, escolha **No**.
+No instalador, escolha **No** ou **None** na pergunta sobre starter kit e **Blade** se aparecer a escolha de frontend. Se ele perguntar qual banco usar, escolha **MySQL**. Se perguntar se deve executar migrations ou rodar o npm, escolha **No**.
+
+Se o instalador usar SQLite por padrão ou exibir um erro nas migrations do SQLite, siga para a configuração do MySQL no `.env` na próxima etapa.
 
 ```bash
 cd marketplace
@@ -38,7 +47,7 @@ Execute os próximos comandos na pasta `marketplace`, onde está o arquivo `arti
 
 ## 2. Configurar o MySQL
 
-Com o MySQL acessível pelo Ubuntu em `127.0.0.1`, na porta `3308`, substitua o bloco `DB_*` do arquivo `.env` pelo seguinte.
+Com o MySQL em execução, substitua o bloco `DB_*` do arquivo `.env` pelo seguinte. Ajuste a porta e as credenciais conforme sua instalação. O usuário do MySQL precisa ter permissão para criar o banco.
 
 ```dotenv
 DB_CONNECTION=mysql
@@ -1343,7 +1352,7 @@ Inicie o servidor do Laravel.
 php artisan serve
 ```
 
-Abra [http://localhost:8000](http://localhost:8000) e faça estes testes.
+Abra o endereço mostrado no terminal, geralmente [http://127.0.0.1:8000](http://127.0.0.1:8000). Use a porta exibida também nas chamadas `curl`.
 
 1. Entre como `admin@example.test` com a senha `12345678`. Cadastre duas categorias e edite o nome de uma delas.
 2. Saia e crie a conta de Ana. No perfil dela, cadastre um produto com categorias e outro com foto. Abra os cards e edite o preço, a foto e as categorias de um produto.
@@ -1351,9 +1360,9 @@ Abra [http://localhost:8000](http://localhost:8000) e faça estes testes.
 4. Consulte a API em outro terminal. Substitua `2` e `1` pelos IDs do vendedor e de um dos produtos.
 
    ```bash
-   curl http://localhost:8000/api/vendors
-   curl http://localhost:8000/api/vendors/2/products
-   curl http://localhost:8000/api/products/1
+   curl http://127.0.0.1:8000/api/vendors
+   curl http://127.0.0.1:8000/api/vendors/2/products
+   curl http://127.0.0.1:8000/api/products/1
    ```
 
 ### Ver o rollback e a cascata
