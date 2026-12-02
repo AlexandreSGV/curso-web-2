@@ -73,6 +73,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('users', function (Blueprint $table) {
+            // O cadastro público usa este papel padrão.
             $table->string('role', 10)->default('vendor');
         });
     }
@@ -139,6 +140,7 @@ return new class extends Migration
     {
         Schema::create('products', function (Blueprint $table) {
             $table->id();
+            // Ao excluir o vendedor, o banco também exclui seus produtos.
             $table->foreignId('user_id')->constrained()->cascadeOnDelete();
             $table->string('name');
             $table->text('description');
@@ -177,6 +179,7 @@ return new class extends Migration
         Schema::create('category_product', function (Blueprint $table) {
             $table->foreignId('category_id')->constrained()->cascadeOnDelete();
             $table->foreignId('product_id')->constrained()->cascadeOnDelete();
+            // Cada par de produto e categoria pode aparecer uma vez.
             $table->primary(['category_id', 'product_id']);
         });
     }
@@ -229,6 +232,7 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            // Aplica hash quando o model recebe uma senha.
             'password' => 'hashed',
         ];
     }
@@ -269,11 +273,13 @@ class Product extends Model
 
     public function categories(): BelongsToMany
     {
+        // O Laravel usa category_product como tabela intermediária.
         return $this->belongsToMany(Category::class);
     }
 
     public function imageUrl(): string
     {
+        // Um caminho nulo indica que o produto usa a foto padrão.
         return $this->image_path === null
             ? asset('images/produto-padrao.jpg')
             : asset('storage/'.$this->image_path);
@@ -322,6 +328,7 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
+        // Busca pelo e-mail para criar a conta uma única vez.
         User::firstOrCreate(
             ['email' => 'admin@example.test'],
             ['name' => 'Administrador', 'password' => '12345678', 'role' => 'admin'],
@@ -360,6 +367,7 @@ class ProductPolicy
 {
     public function create(User $user, User $vendor): bool
     {
+        // A conta da sessão deve ser a dona do perfil.
         return $vendor->role === 'vendor' && $user->is($vendor);
     }
 
@@ -408,6 +416,7 @@ class UserPolicy
 
     public function promote(User $user, User $account): bool
     {
+        // Para um vendedor virar admin, o catálogo dele precisa estar vazio.
         return $this->manage($user)
             && ($account->role === 'admin' || ! $account->products()->exists());
     }
@@ -468,6 +477,7 @@ class AuthController extends Controller
             return back()->withErrors(['email' => 'E-mail ou senha inválidos.'])->onlyInput('email');
         }
 
+        // Renova o identificador da sessão após o login.
         $request->session()->regenerate();
 
         return redirect()->route('products.index');
@@ -507,6 +517,7 @@ class VendorController extends Controller
 
     public function show(string $vendor): View
     {
+        // O perfil público busca o ID entre as contas de vendedores.
         $vendor = User::where('role', 'vendor')->findOrFail($vendor);
         $products = $vendor->products()->latest('id')->paginate(6);
 
@@ -564,13 +575,16 @@ class ProductController extends Controller
         Gate::authorize('create', [Product::class, $vendor]);
         $this->validateProduct($request);
 
+        // Confirma o produto e os vínculos com as categorias juntos.
         $product = DB::transaction(function () use ($request, $vendor) {
+            // products() preenche o user_id com o ID do vendedor.
             $product = $vendor->products()->create($request->only(['name', 'description', 'price']));
             $product->categories()->sync($request->input('category_ids', []));
 
             return $product;
         });
 
+        // A foto vai para o disco público depois que o banco confirma o cadastro.
         $path = $request->file('image')?->store('products', 'public');
         if ($path) {
             $product->update(['image_path' => $path]);
@@ -595,11 +609,13 @@ class ProductController extends Controller
         $this->validateProduct($request);
 
         $product->update($request->only(['name', 'description', 'price']));
+        // sync() atualiza os vínculos conforme as categorias marcadas.
         $product->categories()->sync($request->input('category_ids', []));
 
         $path = $request->file('image')?->store('products', 'public');
         if ($path) {
             $previousPath = $product->image_path;
+            // Salva o novo caminho antes de apagar a foto anterior.
             $product->update(['image_path' => $path]);
 
             if ($previousPath) {
@@ -629,6 +645,7 @@ class ProductController extends Controller
             'description' => ['required', 'string'],
             'price' => ['required', 'decimal:0,2', 'min:0', 'max:99999999.99'],
             'category_ids' => ['array'],
+            // O asterisco aplica a regra a cada ID da lista.
             'category_ids.*' => ['integer', 'exists:categories,id'],
             'image' => ['nullable', 'image', 'max:2048'],
         ]);
@@ -692,6 +709,7 @@ class CategoryController extends Controller
     {
         Gate::authorize('manage', Category::class);
         $data = $request->validate([
+            // A regra de nome único ignora a categoria que está sendo editada.
             'name' => ['required', 'string', 'max:255', Rule::unique('categories')->ignore($category)],
         ]);
 
@@ -767,6 +785,7 @@ class UserController extends Controller
     {
         Gate::authorize('manage', User::class);
 
+        // Guarda os caminhos das fotos antes de excluir os produtos em cascata.
         $paths = $user->products()->whereNotNull('image_path')->pluck('image_path')->all();
         $user->delete();
         Storage::disk('public')->delete($paths);
@@ -798,6 +817,7 @@ Route::view('/login', 'auth.login')->name('login');
 Route::post('/login', [AuthController::class, 'login'])->name('login.store');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
+// Cada resource registra as rotas das ações do controller.
 Route::resource('vendors', VendorController::class)->only(['index', 'show']);
 Route::resource('products', ProductController::class);
 Route::resource('categories', CategoryController::class)->except(['create']);
@@ -939,6 +959,7 @@ A mesma galeria serve para o catálogo, o perfil e o detalhe da categoria. No pe
             </a>
 
             @if ($showActions ?? false)
+                {{-- A policy libera as ações de edição e exclusão para o dono. --}}
                 @can('manage', $product)
                     <div class="flex items-center gap-4 border-t border-slate-200 px-4 py-2">
                         <a href="{{ route('products.show', $product) }}" title="Ver produto"
@@ -1025,6 +1046,7 @@ O formulário usa `multipart/form-data` para enviar a foto. O campo de categoria
         action="{{ $editing ? route('products.update', $product) : route('products.store') }}">
         @csrf
         @if ($editing)
+            {{-- Na edição, o Laravel trata o envio como PUT. --}}
             @method('PUT')
         @endif
         <label class="block">Nome
@@ -1041,6 +1063,7 @@ O formulário usa `multipart/form-data` para enviar a foto. O campo de categoria
         </label>
         <fieldset class="space-y-2">
             <legend class="font-semibold">Categorias</legend>
+            {{-- O nome category_ids[] envia os IDs marcados em uma lista. --}}
             @forelse ($categories as $category)
                 <label class="block">
                     <input type="checkbox" name="category_ids[]" value="{{ $category->id }}"
@@ -1258,6 +1281,7 @@ class MarketplaceController extends Controller
 {
     public function vendors(): JsonResponse
     {
+        // Seleciona só os campos públicos da conta.
         $vendors = User::where('role', 'vendor')->orderBy('id')->paginate(10, ['id', 'name', 'email']);
 
         return response()->json($vendors);
@@ -1267,6 +1291,7 @@ class MarketplaceController extends Controller
     {
         $vendor = User::where('role', 'vendor')->findOrFail($vendor);
         $products = $vendor->products()->with('categories')->latest('id')->paginate(6);
+        // Aplica aos itens da página o mesmo formato do detalhe do produto.
         $products->through(fn (Product $product) => $this->productData($product));
 
         return response()->json($products);
@@ -1304,6 +1329,7 @@ Substitua a rota de exemplo do instalador pelas três consultas públicas abaixo
 use App\Http\Controllers\Api\MarketplaceController;
 use Illuminate\Support\Facades\Route;
 
+// O Laravel acrescenta o prefixo /api a estas rotas.
 Route::get('/vendors', [MarketplaceController::class, 'vendors']);
 Route::get('/vendors/{vendor}/products', [MarketplaceController::class, 'vendorProducts']);
 Route::get('/products/{product}', [MarketplaceController::class, 'product']);
