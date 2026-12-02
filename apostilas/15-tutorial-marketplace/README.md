@@ -346,7 +346,7 @@ php artisan make:policy UserPolicy
 
 ### `app/Policies/ProductPolicy.php`
 
-Em `create()`, o segundo argumento é o vendedor cujo perfil recebeu a ação. Em `update()` e `delete()`, o produto já tem o ID do seu dono.
+Em `create()`, o segundo argumento é o vendedor cujo perfil recebeu a ação. Editar e excluir usam a mesma permissão, `manage()`, que compara o vendedor com o dono do produto.
 
 ```php
 <?php
@@ -363,14 +363,9 @@ class ProductPolicy
         return $vendor->role === 'vendor' && $user->is($vendor);
     }
 
-    public function update(User $user, Product $product): bool
+    public function manage(User $user, Product $product): bool
     {
         return $user->role === 'vendor' && $user->id === $product->user_id;
-    }
-
-    public function delete(User $user, Product $product): bool
-    {
-        return $this->update($user, $product);
     }
 }
 ```
@@ -444,15 +439,9 @@ use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\View\View;
 
 class AuthController extends Controller
 {
-    public function showRegister(): View
-    {
-        return view('auth.register');
-    }
-
     public function register(Request $request): RedirectResponse
     {
         $data = $request->validate([
@@ -466,11 +455,6 @@ class AuthController extends Controller
         $request->session()->regenerate();
 
         return redirect()->route('vendors.show', $user);
-    }
-
-    public function showLogin(): View
-    {
-        return view('auth.login');
     }
 
     public function login(Request $request): RedirectResponse
@@ -535,6 +519,8 @@ class VendorController extends Controller
 
 No cadastro, `DB::transaction()` grava o produto e associa as categorias com `sync()`. A edição usa o mesmo método para salvar a seleção atual. Ao salvar uma seleção vazia, `sync([])` remove os vínculos anteriores.
 
+A validação é a mesma no cadastro e na edição. Depois dela, `$request->only()` separa os campos gravados na tabela `products`.
+
 A criação e a promoção de uma conta usam `lockForUpdate()` no usuário dentro da transação. Assim, o cadastro de um produto e a mudança de papel esperam um pelo outro.
 
 `store()` grava a foto após o cadastro do produto. `update()` troca o arquivo quando o formulário envia uma nova foto e apaga a anterior depois de salvar o caminho.
@@ -549,7 +535,6 @@ use App\Models\Product;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
@@ -559,16 +544,12 @@ class ProductController extends Controller
 {
     public function index(): View
     {
-        $products = Product::latest('id')->paginate(6);
-
-        return view('products.index', compact('products'));
+        return view('products.index', ['products' => Product::latest('id')->paginate(6)]);
     }
 
     public function show(Product $product): View
     {
-        $product->load(['vendor', 'categories']);
-
-        return view('products.show', compact('product'));
+        return view('products.show', ['product' => $product->load(['vendor', 'categories'])]);
     }
 
     public function create(User $vendor): View
@@ -587,9 +568,9 @@ class ProductController extends Controller
             $vendor = User::lockForUpdate()->findOrFail($vendor->id);
             Gate::authorize('create', [Product::class, $vendor]);
 
-            $data = $this->validateProduct($request);
-            $product = $vendor->products()->create(Arr::only($data, ['name', 'description', 'price']));
-            $product->categories()->sync($data['category_ids'] ?? []);
+            $this->validateProduct($request);
+            $product = $vendor->products()->create($request->only(['name', 'description', 'price']));
+            $product->categories()->sync($request->input('category_ids', []));
 
             return $product;
         });
@@ -604,7 +585,7 @@ class ProductController extends Controller
 
     public function edit(Product $product): View
     {
-        Gate::authorize('update', $product);
+        Gate::authorize('manage', $product);
 
         $vendor = $product->vendor;
         $categories = Category::orderBy('name')->get();
@@ -614,13 +595,13 @@ class ProductController extends Controller
 
     public function update(Request $request, Product $product): RedirectResponse
     {
-        Gate::authorize('update', $product);
-        $data = $this->validateProduct($request);
+        Gate::authorize('manage', $product);
+        $this->validateProduct($request);
 
-        $previousPath = DB::transaction(function () use ($request, $data, $product) {
+        $previousPath = DB::transaction(function () use ($request, $product) {
             $product = Product::lockForUpdate()->findOrFail($product->id);
-            $product->update(Arr::only($data, ['name', 'description', 'price']));
-            $product->categories()->sync($data['category_ids'] ?? []);
+            $product->update($request->only(['name', 'description', 'price']));
+            $product->categories()->sync($request->input('category_ids', []));
 
             $previousPath = $product->image_path;
             $path = $request->file('image')?->store('products', 'public');
@@ -640,7 +621,7 @@ class ProductController extends Controller
 
     public function destroy(Product $product): RedirectResponse
     {
-        Gate::authorize('delete', $product);
+        Gate::authorize('manage', $product);
 
         $path = DB::transaction(function () use ($product) {
             $product = Product::lockForUpdate()->findOrFail($product->id);
@@ -656,12 +637,12 @@ class ProductController extends Controller
         return redirect()->route('vendors.show', $product->user_id);
     }
 
-    private function validateProduct(Request $request): array
+    private function validateProduct(Request $request): void
     {
-        return $request->validate([
+        $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'description' => ['required', 'string'],
-            'price' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:99999999.99'],
+            'price' => ['required', 'decimal:0,2', 'min:0', 'max:99999999.99'],
             'category_ids' => ['array'],
             'category_ids.*' => ['integer', 'exists:categories,id'],
             'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
@@ -834,7 +815,7 @@ class UserController extends Controller
 
 ### `routes/web.php`
 
-As rotas ligam os endereços aos controllers. O cadastro de produto parte do perfil do vendedor. A edição e a exclusão usam o ID do produto.
+`Route::view()` abre os formulários de login e cadastro. Os controllers recebem os envios. O cadastro de produto parte do perfil do vendedor. A edição e a exclusão usam o ID do produto.
 
 ```php
 <?php
@@ -848,9 +829,9 @@ use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/products');
 
-Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
+Route::view('/register', 'auth.register')->name('register');
 Route::post('/register', [AuthController::class, 'register'])->name('register.store');
-Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
+Route::view('/login', 'auth.login')->name('login');
 Route::post('/login', [AuthController::class, 'login'])->name('login.store');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
@@ -987,7 +968,7 @@ O layout carrega o Tailwind pelo CDN e reúne o menu e as mensagens de validaç�
 
 ### `resources/views/products/_gallery.blade.php`
 
-A mesma galeria serve para o catálogo, o perfil e o detalhe da categoria. No perfil, a opção `showActions` habilita os ícones para quem passa pela policy. Os ícones ficam ao lado do link do card.
+A mesma galeria serve para o catálogo, o perfil e o detalhe da categoria. No perfil, `showActions` habilita os ícones. Um único `@can` usa a permissão `manage` para exibi-los ao dono do produto.
 
 ```blade
 <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -1002,20 +983,18 @@ A mesma galeria serve para o catálogo, o perfil e o detalhe da categoria. No pe
             </a>
 
             @if ($showActions ?? false)
-                @can('update', $product)
+                @can('manage', $product)
                     <div class="flex items-center gap-4 border-t border-slate-200 px-4 py-2">
                         <a href="{{ route('products.show', $product) }}" title="Ver produto"
                             aria-label="Ver {{ $product->name }}">↗</a>
                         <a href="{{ route('products.edit', $product) }}" title="Editar produto"
                             aria-label="Editar {{ $product->name }}">✎</a>
-                        @can('delete', $product)
-                            <form method="POST" action="{{ route('products.destroy', $product) }}">
-                                @csrf
-                                @method('DELETE')
-                                <button type="submit" class="cursor-pointer" title="Excluir produto"
-                                    aria-label="Excluir {{ $product->name }}">🗑</button>
-                            </form>
-                        @endcan
+                        <form method="POST" action="{{ route('products.destroy', $product) }}">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit" class="cursor-pointer" title="Excluir produto"
+                                aria-label="Excluir {{ $product->name }}">🗑</button>
+                        </form>
                     </div>
                 @endcan
             @endif
