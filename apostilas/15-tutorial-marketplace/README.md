@@ -326,6 +326,7 @@ namespace Database\Seeders;
 
 use App\Models\User;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Hash;
 
 class DatabaseSeeder extends Seeder
 {
@@ -334,7 +335,7 @@ class DatabaseSeeder extends Seeder
         // Busca pelo e-mail para criar a conta uma única vez.
         User::firstOrCreate(
             ['email' => 'admin@example.test'],
-            ['name' => 'Administrador', 'password' => '12345678', 'role' => 'admin'],
+            ['name' => 'Administrador', 'password' => Hash::make('12345678'), 'role' => 'admin'],
         );
     }
 }
