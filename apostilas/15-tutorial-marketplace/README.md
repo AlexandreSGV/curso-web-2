@@ -1235,7 +1235,10 @@ As três rotas respondem a `GET` e ficam disponíveis para visitantes. O control
 
 Nas listas, os registros ficam em `data`. O paginador do Laravel acrescenta campos como `current_page` e `next_page_url`.
 
+Prepare as rotas pelo Artisan, como no exemplo da aula 13. O comando cria `routes/api.php`, registra o arquivo e instala o Sanctum. A opção deixa a migration de tokens pendente. [Exemplo da aula 13](../13-apis/exemplos/)
+
 ```bash
+php artisan install:api --without-migration-prompt
 php artisan make:controller Api/MarketplaceController
 ```
 
@@ -1291,22 +1294,19 @@ class MarketplaceController extends Controller
 }
 ```
 
-### Registrar as rotas em `routes/web.php`
+### `routes/api.php`
 
-O Laravel já carrega `routes/web.php`. Escreva `/api` no começo dos três endereços.
-
-Junte este import aos que já estão no início do arquivo.
+Substitua a rota de exemplo do instalador pelas três consultas públicas abaixo. O Laravel acrescenta `/api` aos endereços.
 
 ```php
+<?php
+
 use App\Http\Controllers\Api\MarketplaceController;
-```
+use Illuminate\Support\Facades\Route;
 
-Acrescente as rotas ao final do arquivo.
-
-```php
-Route::get('/api/vendors', [MarketplaceController::class, 'vendors']);
-Route::get('/api/vendors/{vendor}/products', [MarketplaceController::class, 'vendorProducts']);
-Route::get('/api/products/{product}', [MarketplaceController::class, 'product']);
+Route::get('/vendors', [MarketplaceController::class, 'vendors']);
+Route::get('/vendors/{vendor}/products', [MarketplaceController::class, 'vendorProducts']);
+Route::get('/products/{product}', [MarketplaceController::class, 'product']);
 ```
 
 ## 10. Testar o marketplace
@@ -1346,5 +1346,6 @@ Para terminar, exclua esse produto como Ana. Entre como admin, promova Bruno enq
 
 - [Laravel 13 — Policies](https://laravel.com/docs/13.x/authorization#creating-policies)
 - [Laravel 13 — Storage](https://laravel.com/docs/13.x/filesystem#the-public-disk)
+- [Laravel 13 — Rotas de API](https://laravel.com/docs/13.x/routing#api-routes)
 - [Laravel 13 — Respostas JSON](https://laravel.com/docs/13.x/responses#json-responses)
 - [Laravel 13 — Transações](https://laravel.com/docs/13.x/database#database-transactions)
