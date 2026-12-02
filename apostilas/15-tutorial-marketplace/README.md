@@ -346,7 +346,7 @@ php artisan make:policy UserPolicy
 
 ### `app/Policies/ProductPolicy.php`
 
-Em `create()`, o segundo argumento é o vendedor cujo perfil recebeu a ação. Editar e excluir usam a mesma permissão, `manage()`, que compara o vendedor com o dono do produto.
+`create()` libera o cadastro para o vendedor da sessão e mostra o botão no próprio perfil. `manage()` libera edição e exclusão para o dono do produto.
 
 ```php
 <?php
@@ -500,9 +500,9 @@ class VendorController extends Controller
 {
     public function index(): View
     {
-        $vendors = User::where('role', 'vendor')->orderBy('id')->paginate(10);
-
-        return view('vendors.index', compact('vendors'));
+        return view('vendors.index', [
+            'vendors' => User::where('role', 'vendor')->orderBy('id')->paginate(10),
+        ]);
     }
 
     public function show(string $vendor): View
@@ -517,13 +517,9 @@ class VendorController extends Controller
 
 ### `app/Http/Controllers/ProductController.php`
 
-No cadastro, `DB::transaction()` grava o produto e associa as categorias com `sync()`. A edição usa o mesmo método para salvar a seleção atual. Ao salvar uma seleção vazia, `sync([])` remove os vínculos anteriores.
+O cadastro usa o vendedor da sessão. `DB::transaction()` grava o produto e seus vínculos com as categorias juntos. A foto é gravada depois.
 
-A validação é a mesma no cadastro e na edição. Depois dela, `$request->only()` separa os campos gravados na tabela `products`.
-
-A criação e a promoção de uma conta usam `lockForUpdate()` no usuário dentro da transação. Assim, o cadastro de um produto e a mudança de papel esperam um pelo outro.
-
-`store()` grava a foto após o cadastro do produto. `update()` troca o arquivo quando o formulário envia uma nova foto e apaga a anterior depois de salvar o caminho.
+`sync()` salva as categorias marcadas. Uma seleção vazia remove todos os vínculos. Na edição, enviar uma nova foto substitui a anterior.
 
 ```php
 <?php
@@ -532,7 +528,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Category;
 use App\Models\Product;
-use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -552,8 +547,9 @@ class ProductController extends Controller
         return view('products.show', ['product' => $product->load(['vendor', 'categories'])]);
     }
 
-    public function create(User $vendor): View
+    public function create(Request $request): View
     {
+        $vendor = $request->user();
         Gate::authorize('create', [Product::class, $vendor]);
 
         $product = new Product;
@@ -562,13 +558,13 @@ class ProductController extends Controller
         return view('products.form', compact('product', 'vendor', 'categories'));
     }
 
-    public function store(Request $request, User $vendor): RedirectResponse
+    public function store(Request $request): RedirectResponse
     {
-        $product = DB::transaction(function () use ($request, $vendor) {
-            $vendor = User::lockForUpdate()->findOrFail($vendor->id);
-            Gate::authorize('create', [Product::class, $vendor]);
+        $vendor = $request->user();
+        Gate::authorize('create', [Product::class, $vendor]);
+        $this->validateProduct($request);
 
-            $this->validateProduct($request);
+        $product = DB::transaction(function () use ($request, $vendor) {
             $product = $vendor->products()->create($request->only(['name', 'description', 'price']));
             $product->categories()->sync($request->input('category_ids', []));
 
@@ -598,22 +594,17 @@ class ProductController extends Controller
         Gate::authorize('manage', $product);
         $this->validateProduct($request);
 
-        $previousPath = DB::transaction(function () use ($request, $product) {
-            $product = Product::lockForUpdate()->findOrFail($product->id);
-            $product->update($request->only(['name', 'description', 'price']));
-            $product->categories()->sync($request->input('category_ids', []));
+        $product->update($request->only(['name', 'description', 'price']));
+        $product->categories()->sync($request->input('category_ids', []));
 
+        $path = $request->file('image')?->store('products', 'public');
+        if ($path) {
             $previousPath = $product->image_path;
-            $path = $request->file('image')?->store('products', 'public');
-            if ($path) {
-                $product->update(['image_path' => $path]);
+            $product->update(['image_path' => $path]);
+
+            if ($previousPath) {
+                Storage::disk('public')->delete($previousPath);
             }
-
-            return $path ? $previousPath : null;
-        });
-
-        if ($previousPath) {
-            Storage::disk('public')->delete($previousPath);
         }
 
         return redirect()->route('products.show', $product);
@@ -623,15 +614,9 @@ class ProductController extends Controller
     {
         Gate::authorize('manage', $product);
 
-        $path = DB::transaction(function () use ($product) {
-            $product = Product::lockForUpdate()->findOrFail($product->id);
-            $product->delete();
-
-            return $product->image_path;
-        });
-
-        if ($path !== null) {
-            Storage::disk('public')->delete($path);
+        $product->delete();
+        if ($product->image_path) {
+            Storage::disk('public')->delete($product->image_path);
         }
 
         return redirect()->route('vendors.show', $product->user_id);
@@ -645,7 +630,7 @@ class ProductController extends Controller
             'price' => ['required', 'decimal:0,2', 'min:0', 'max:99999999.99'],
             'category_ids' => ['array'],
             'category_ids.*' => ['integer', 'exists:categories,id'],
-            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'image' => ['nullable', 'image', 'max:2048'],
         ]);
     }
 }
@@ -672,9 +657,8 @@ class CategoryController extends Controller
     public function index(): View
     {
         Gate::authorize('manage', Category::class);
-        $categories = Category::orderBy('name')->get();
 
-        return view('categories.index', compact('categories'));
+        return view('categories.index', ['categories' => Category::orderBy('name')->get()]);
     }
 
     public function store(Request $request): RedirectResponse
@@ -728,7 +712,7 @@ class CategoryController extends Controller
 
 ### `app/Http/Controllers/UserController.php`
 
-O admin edita nome, e-mail e papel. Para excluir uma conta, o controller lê os caminhos das fotos antes de o MySQL excluir o usuário, os produtos e os vínculos. Após a transação, o `Storage` apaga as fotos.
+O admin edita nome, e-mail e papel. Ao excluir a conta, o MySQL apaga os produtos e os vínculos em cascata. O controller lê os caminhos das fotos antes da exclusão e apaga os arquivos em seguida.
 
 ```php
 <?php
@@ -738,7 +722,6 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -749,9 +732,8 @@ class UserController extends Controller
     public function index(): View
     {
         Gate::authorize('manage', User::class);
-        $users = User::orderBy('id')->paginate(10);
 
-        return view('users.index', compact('users'));
+        return view('users.index', ['users' => User::orderBy('id')->paginate(10)]);
     }
 
     public function edit(User $user): View
@@ -770,52 +752,33 @@ class UserController extends Controller
             'role' => ['required', Rule::in(['vendor', 'admin'])],
         ]);
 
-        DB::transaction(function () use ($data, $user) {
-            $account = User::lockForUpdate()->findOrFail($user->id);
-
-            if ($data['role'] === 'admin') {
-                Gate::authorize('promote', $account);
-            }
-
-            $account->name = $data['name'];
-            $account->email = $data['email'];
-            $account->role = $data['role'];
-            $account->save();
-        });
-
-        if ($request->user()->is($user) && $data['role'] === 'vendor') {
-            return redirect()->route('vendors.show', $user);
+        if ($data['role'] === 'admin') {
+            Gate::authorize('promote', $user);
         }
 
-        return redirect()->route('users.index');
+        $user->fill($request->only(['name', 'email']));
+        $user->role = $data['role'];
+        $user->save();
+
+        return redirect()->route('products.index');
     }
 
-    public function destroy(Request $request, User $user): RedirectResponse
+    public function destroy(User $user): RedirectResponse
     {
         Gate::authorize('manage', User::class);
 
-        $paths = DB::transaction(function () use ($user) {
-            $account = User::lockForUpdate()->findOrFail($user->id);
-            $paths = $account->products()->lockForUpdate()->pluck('image_path')->filter()->all();
-            $account->delete();
-
-            return $paths;
-        });
-
+        $paths = $user->products()->whereNotNull('image_path')->pluck('image_path')->all();
+        $user->delete();
         Storage::disk('public')->delete($paths);
 
-        if ($request->user()->is($user)) {
-            return redirect()->route('products.index');
-        }
-
-        return redirect()->route('users.index');
+        return redirect()->route('products.index');
     }
 }
 ```
 
 ### `routes/web.php`
 
-`Route::view()` abre os formulários de login e cadastro. Os controllers recebem os envios. O cadastro de produto parte do perfil do vendedor. A edição e a exclusão usam o ID do produto.
+`Route::view()` abre os formulários de login e cadastro. `Route::resource()` cria as rotas dos controllers. Nas ações de edição e exclusão, o Laravel busca o registro pelo ID da URL. O botão no perfil do vendedor leva a `/products/create`.
 
 ```php
 <?php
@@ -835,15 +798,8 @@ Route::view('/login', 'auth.login')->name('login');
 Route::post('/login', [AuthController::class, 'login'])->name('login.store');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
-Route::get('/vendors', [VendorController::class, 'index'])->name('vendors.index');
-Route::get('/vendors/{vendor}', [VendorController::class, 'show'])
-    ->whereNumber('vendor')->name('vendors.show');
-Route::get('/vendors/{vendor}/products/create', [ProductController::class, 'create'])
-    ->name('vendors.products.create');
-Route::post('/vendors/{vendor}/products', [ProductController::class, 'store'])
-    ->name('vendors.products.store');
-
-Route::resource('products', ProductController::class)->except(['create', 'store']);
+Route::resource('vendors', VendorController::class)->only(['index', 'show']);
+Route::resource('products', ProductController::class);
 Route::resource('categories', CategoryController::class)->except(['create']);
 Route::resource('users', UserController::class)->only(['index', 'edit', 'update', 'destroy']);
 ```
@@ -1059,9 +1015,6 @@ O formulário usa `multipart/form-data` para enviar a foto. O campo de categoria
 @php
     $editing = $product->exists;
     $title = $editing ? 'Editar produto' : 'Adicionar produto';
-    $selected = session()->hasOldInput()
-        ? (array) old('category_ids', [])
-        : $product->categories->modelKeys();
 @endphp
 
 @section('title', $title)
@@ -1069,7 +1022,7 @@ O formulário usa `multipart/form-data` para enviar a foto. O campo de categoria
 @section('content')
     <h1 class="text-2xl font-semibold">{{ $title }}</h1>
     <form method="POST" enctype="multipart/form-data" class="max-w-xl space-y-4"
-        action="{{ $editing ? route('products.update', $product) : route('vendors.products.store', $vendor) }}">
+        action="{{ $editing ? route('products.update', $product) : route('products.store') }}">
         @csrf
         @if ($editing)
             @method('PUT')
@@ -1091,7 +1044,7 @@ O formulário usa `multipart/form-data` para enviar a foto. O campo de categoria
             @forelse ($categories as $category)
                 <label class="block">
                     <input type="checkbox" name="category_ids[]" value="{{ $category->id }}"
-                        @checked(in_array($category->id, $selected))>
+                        @checked($product->categories->contains($category))>
                     {{ $category->name }}
                 </label>
             @empty
@@ -1099,7 +1052,7 @@ O formulário usa `multipart/form-data` para enviar a foto. O campo de categoria
             @endforelse
         </fieldset>
         <label class="block">Foto (opcional, até 2 MB)
-            <input type="file" name="image" accept="image/jpeg,image/png,image/webp"
+            <input type="file" name="image" accept="image/*"
                 class="block w-full file:mr-3 file:rounded file:bg-slate-200 file:px-3 file:py-2">
         </label>
         <button type="submit" class="cursor-pointer rounded bg-slate-900 px-4 py-2 text-white">Salvar</button>
@@ -1137,7 +1090,7 @@ O formulário usa `multipart/form-data` para enviar a foto. O campo de categoria
     <div class="flex flex-wrap items-center justify-between gap-3">
         <h1 class="text-2xl font-semibold">{{ $vendor->name }}</h1>
         @can('create', [\App\Models\Product::class, $vendor])
-            <a href="{{ route('vendors.products.create', $vendor) }}" class="rounded bg-slate-900 px-4 py-2 text-white">
+            <a href="{{ route('products.create') }}" class="rounded bg-slate-900 px-4 py-2 text-white">
                 Adicionar produto
             </a>
         @endcan
@@ -1181,16 +1134,14 @@ O formulário usa `multipart/form-data` para enviar a foto. O campo de categoria
 
 @section('content')
     <h1 class="text-2xl font-semibold">{{ $category->name }}</h1>
-    @can('manage', \App\Models\Category::class)
-        <div class="flex gap-4">
-            <a href="{{ route('categories.edit', $category) }}" class="underline">Editar categoria</a>
-            <form method="POST" action="{{ route('categories.destroy', $category) }}">
-                @csrf
-                @method('DELETE')
-                <button type="submit" class="cursor-pointer text-red-700 underline">Excluir categoria</button>
-            </form>
-        </div>
-    @endcan
+    <div class="flex gap-4">
+        <a href="{{ route('categories.edit', $category) }}" class="underline">Editar categoria</a>
+        <form method="POST" action="{{ route('categories.destroy', $category) }}">
+            @csrf
+            @method('DELETE')
+            <button type="submit" class="cursor-pointer text-red-700 underline">Excluir categoria</button>
+        </form>
+    </div>
     @include('products._gallery')
 @endsection
 ```
@@ -1230,9 +1181,7 @@ O formulário usa `multipart/form-data` para enviar a foto. O campo de categoria
                     <p class="font-semibold">{{ $account->name }}</p>
                     <p>{{ $account->email }} · {{ $account->role }}</p>
                 </div>
-                @can('manage', \App\Models\User::class)
-                    <a href="{{ route('users.edit', $account) }}" class="underline">Editar</a>
-                @endcan
+                <a href="{{ route('users.edit', $account) }}" class="underline">Editar</a>
             </li>
         @endforeach
     </ul>
@@ -1272,13 +1221,11 @@ O formulário usa `multipart/form-data` para enviar a foto. O campo de categoria
         <button type="submit" class="cursor-pointer rounded bg-slate-900 px-4 py-2 text-white">Salvar</button>
     </form>
 
-    @can('manage', \App\Models\User::class)
-        <form method="POST" action="{{ route('users.destroy', $account) }}">
-            @csrf
-            @method('DELETE')
-            <button type="submit" class="cursor-pointer text-red-700 underline">Excluir usuário</button>
-        </form>
-    @endcan
+    <form method="POST" action="{{ route('users.destroy', $account) }}">
+        @csrf
+        @method('DELETE')
+        <button type="submit" class="cursor-pointer text-red-700 underline">Excluir usuário</button>
+    </form>
 @endsection
 ```
 
@@ -1306,11 +1253,7 @@ class VendorResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
-        return [
-            'id' => $this->id,
-            'name' => $this->name,
-            'email' => $this->email,
-        ];
+        return $this->resource->only(['id', 'name', 'email']);
     }
 }
 ```
@@ -1391,10 +1334,8 @@ use App\Http\Controllers\Api\MarketplaceController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/vendors', [MarketplaceController::class, 'vendors']);
-Route::get('/vendors/{vendor}/products', [MarketplaceController::class, 'vendorProducts'])
-    ->whereNumber('vendor');
-Route::get('/products/{product}', [MarketplaceController::class, 'product'])
-    ->whereNumber('product');
+Route::get('/vendors/{vendor}/products', [MarketplaceController::class, 'vendorProducts']);
+Route::get('/products/{product}', [MarketplaceController::class, 'product']);
 ```
 
 ### `bootstrap/app.php`
@@ -1418,26 +1359,30 @@ Inicie o servidor do Laravel.
 php artisan serve
 ```
 
-Abra [http://localhost:8000](http://localhost:8000) e siga a ordem abaixo.
+Abra [http://localhost:8000](http://localhost:8000) e faça estes testes.
 
-1. **Admin e categorias.** Entre como `admin@example.test` com a senha `12345678`. Cadastre **Casa** e **Papelaria**, abra o detalhe de uma categoria e edite seu nome. Abra **Usuários** e confira o papel da conta criada pelo seeder.
-2. **Cadastro e produtos.** Saia e crie a conta de **Ana** com `ana@example.test`. No perfil dela, cadastre um produto com duas categorias e a foto padrão. Cadastre outro com uma foto enviada. Abra os dois cards e confira os detalhes. Edite preço, categorias e foto. Crie produtos de teste até chegar a sete e navegue para a segunda página do perfil.
-3. **Acesso e permissões.** Saia e visite o perfil de Ana para conferir a galeria pública. Crie a conta de **Bruno** com `bruno@example.test`. Volte ao perfil de Ana e confira a ausência dos controles de edição. Anote o ID de um produto pela URL do card e tente abrir `/products/ID/edit` como Bruno. O servidor deve responder com 403. Repita o acesso direto com `/users`.
-4. **API.** Em outro terminal do Ubuntu, consulte as rotas abaixo. Troque `2` pelo ID de Ana na primeira resposta e `1` pelo ID de um produto na segunda. Confira os campos `id`, `name` e `email` do vendedor e abra a `image_url` de um produto. Consulte um ID inexistente para observar o 404 em JSON.
+1. Entre como `admin@example.test` com a senha `12345678`. Cadastre duas categorias e edite o nome de uma delas.
+2. Saia e crie a conta de Ana. No perfil dela, cadastre um produto com categorias e outro com foto. Abra os cards e edite o preço, a foto e as categorias de um produto.
+3. Saia, crie a conta de Bruno e abra o perfil de Ana. A galeria está disponível. A URL `/products/ID/edit` de um produto de Ana retorna 403 para Bruno.
+4. Consulte a API em outro terminal. Substitua `2` e `1` pelos IDs do vendedor e de um dos produtos.
 
    ```bash
-   curl -i -H 'Accept: application/json' http://localhost:8000/api/vendors
-   curl -i -H 'Accept: application/json' http://localhost:8000/api/vendors/2/products
-   curl -i -H 'Accept: application/json' http://localhost:8000/api/products/1
+   curl http://localhost:8000/api/vendors
+   curl http://localhost:8000/api/vendors/2/products
+   curl http://localhost:8000/api/products/1
    ```
 
-5. **Rollback.** Entre como Ana. Em `ProductController::store()`, insira a linha abaixo logo depois de `$vendor->products()->create(...)` e antes de `sync()`, dentro de `DB::transaction()`. Envie um produto com nome novo, duas categorias e a foto padrão. A requisição falha e o produto fica fora do catálogo. Remova a linha e envie o mesmo formulário para gravar o produto e seus vínculos.
+### Ver o rollback e a cascata
 
-   ```php
-   throw new \RuntimeException('Falha simulada depois de gravar o produto.');
-   ```
+Em `ProductController::store()`, coloque a linha abaixo temporariamente entre `create()` e `sync()`.
 
-6. **Papéis e exclusões.** Como Ana, exclua um dos produtos pelo ícone da lixeira. Deixe outro produto com foto enviada para o teste em cascata. Entre como admin, edite os dados de Bruno e promova-o enquanto o catálogo dele estiver vazio. Na edição de Ana, confira que a promoção está indisponível. Exclua uma categoria usada e abra um produto que estava associado a ela. Por fim, anote a URL da foto de Ana, exclua sua conta e confira a remoção do perfil, dos produtos e do arquivo em `storage/app/public/products`.
+```php
+throw new \RuntimeException('Falha simulada.');
+```
+
+Entre como Ana e tente cadastrar um produto com uma categoria. A falha cancela o cadastro inteiro. Retire a linha e salve o produto de novo.
+
+Para terminar, exclua esse produto como Ana. Entre como admin, promova Bruno enquanto ele estiver sem produtos e confira que a promoção de Ana está indisponível. Exclua uma categoria usada para ver os vínculos sumirem. Exclua a conta de Ana e confira que os produtos e as fotos dela também foram removidos.
 
 ## Referências
 
